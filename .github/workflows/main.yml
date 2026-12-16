@@ -2,6 +2,11 @@ name: RDP
 
 on:
   workflow_dispatch:
+    inputs:
+      rdp_password:
+        description: "Password for the RDP local user"
+        required: true
+        type: string
 
 jobs:
   secure-rdp:
@@ -27,27 +32,19 @@ jobs:
           Restart-Service -Name TermService -Force
 
       - name: Create RDP User with Secure Password
+        env:
+          RDP_PASSWORD: ${{ inputs.rdp_password }}
         run: |
-          Add-Type -AssemblyName System.Security
-          $charSet = @{
-              Upper   = [char[]](65..90)      # A-Z
-              Lower   = [char[]](97..122)     # a-z
-              Number  = [char[]](48..57)      # 0-9
-              Special = ([char[]](33..47) + [char[]](58..64) +
-                         [char[]](91..96) + [char[]](123..126)) # Special characters
+          $password = $env:RDP_PASSWORD
+          if (-not $password) {
+              Write-Error "The rdp_password workflow input is required."
+              exit 1
           }
-          $rawPassword = @()
-          $rawPassword += $charSet.Upper | Get-Random -Count 4
-          $rawPassword += $charSet.Lower | Get-Random -Count 4
-          $rawPassword += $charSet.Number | Get-Random -Count 4
-          $rawPassword += $charSet.Special | Get-Random -Count 4
-          $password = -join ($rawPassword | Sort-Object { Get-Random })
           $securePass = ConvertTo-SecureString $password -AsPlainText -Force
           New-LocalUser -Name "RDP" -Password $securePass -AccountNeverExpires
           Add-LocalGroupMember -Group "Remote Desktop Users" -Member "RDP"
 
-          echo "::add-mask::$password"
-          echo "RDP_CREDS=User: RDP | Password: $password" >> $env:GITHUB_ENV
+          echo "RDP_PASSWORD=$password" >> $env:GITHUB_ENV
 
           if (-not (Get-LocalUser -Name "RDP")) {
               Write-Error "User creation failed"
@@ -116,6 +113,7 @@ jobs:
         run: |
           Write-Host "Tailscale address: $env:TAILSCALE_IP"
           Write-Host "Username: RDP"
+          Write-Host "Password: $env:RDP_PASSWORD"
 
           while ($true) {
               Write-Host "[$(Get-Date)] RDP Active - Use Ctrl+C in workflow to terminate"
